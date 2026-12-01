@@ -37,9 +37,12 @@ export function applyMigrations(db: DatabaseSync, available: readonly Migration[
     }
   }
   db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)");
-  const supported = new Set(ordered.map(migration => migration.version));
-  const readVersions = () => db.prepare("SELECT version FROM schema_migrations ORDER BY version").all()
-    .map(row => Number(row.version));
+  const supported = new Set(ordered.map(migration => BigInt(migration.version)));
+  const readVersions = () => {
+    const statement = db.prepare("SELECT version FROM schema_migrations ORDER BY version");
+    statement.setReadBigInts(true);
+    return statement.all().map(row => row.version as bigint);
+  };
   const checkVersions = () => {
     const applied = readVersions();
     for (const version of applied) {
@@ -47,7 +50,7 @@ export function applyMigrations(db: DatabaseSync, available: readonly Migration[
         throw new Error(`Incompatible database migration version ${version}; supported versions: ${ordered.map(m => m.version).join(", ") || "none"}`);
       }
     }
-    if (applied.some((version, index) => ordered[index]?.version !== version)) {
+    if (applied.some((version, index) => ordered[index] === undefined || BigInt(ordered[index].version) !== version)) {
       throw new Error("Incompatible database migration history: applied versions are not a prefix of supported versions");
     }
   };
@@ -56,7 +59,7 @@ export function applyMigrations(db: DatabaseSync, available: readonly Migration[
     try {
       transaction(db, () => {
         checkVersions();
-        if (readVersions().includes(migration.version)) return;
+        if (readVersions().includes(BigInt(migration.version))) return;
         const result: unknown = migration.up(db);
         if (result !== null && (typeof result === "object" || typeof result === "function") &&
             typeof (result as { then?: unknown }).then === "function") {
@@ -80,6 +83,9 @@ export function openDatabase(stateDir: string, available: readonly Migration[] =
   try { db = new DatabaseSync(file); }
   catch (error) { throw new Error(`Unable to open database ${file}: ${String(error)}`, { cause: error }); }
   try { applyMigrations(db, available); }
-  catch (error) { db.close(); throw error; }
+  catch (error) {
+    db.close();
+    throw new Error(`Unable to initialize database ${file}: ${String(error)}`, { cause: error });
+  }
   return db;
 }

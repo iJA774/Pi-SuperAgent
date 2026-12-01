@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import { loadConfig, openDatabase, transaction } from "pi-superagent";
 
 test("opens the configured directory and retains data on reopen", async (t) => {
@@ -69,4 +70,26 @@ test("reports state directory and database file failures with paths", (t) => {
   const dbFile = join(dbDir, "superagent.sqlite");
   mkdirSync(dbFile, { recursive: true });
   assert.throws(() => openDatabase(dbDir), error => error.message.includes(dbFile) && /open|unable/i.test(error.message));
+  const corruptDir = join(dir, "corrupt");
+  mkdirSync(corruptDir);
+  const corruptFile = join(corruptDir, "superagent.sqlite");
+  writeFileSync(corruptFile, "not a database");
+  assert.throws(() => openDatabase(corruptDir), error => error.message.includes(corruptFile) && /not a database/i.test(error.message));
+  assert.equal(readFileSync(corruptFile, "utf8"), "not a database");
+});
+
+test("rejects a 64-bit migration version without altering stored data", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-version-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "superagent.sqlite");
+  const db = new DatabaseSync(file);
+  db.exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY); INSERT INTO schema_migrations VALUES (9007199254740992); CREATE TABLE items (value TEXT); INSERT INTO items VALUES ('preserved')");
+  db.close();
+  assert.throws(() => openDatabase(dir, [{ version: 1, up() {} }]), /Incompatible database migration version 9007199254740992/);
+  const check = new DatabaseSync(file);
+  const versions = check.prepare("SELECT version FROM schema_migrations");
+  versions.setReadBigInts(true);
+  assert.equal(versions.get().version, 9007199254740992n);
+  assert.equal(check.prepare("SELECT value FROM items").get().value, "preserved");
+  check.close();
 });
