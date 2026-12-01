@@ -33,3 +33,13 @@ node --input-type=module -e "import { loadConfig, openDatabase } from 'pi-supera
 ```
 
 `transaction(db, callback)` 使用同步回调，将其中的多项操作作为一个事务提交；回调抛错时回滚。
+
+## 读取 GitHub 话题
+
+真实读取需要安装并登录 [GitHub CLI](https://cli.github.com/)，身份须对目标仓库拥有 Issues 和 Pull requests 的读取权限（公开仓库可按 GitHub 的公开访问规则读取）。从配置中取得仓库后逐页读取：
+
+```sh
+node --input-type=module -e "import { loadConfig, readGitHubPages } from 'pi-superagent'; const config = await loadConfig('./config.example.json'); for await (const page of readGitHubPages(config)) console.log(page);"
+```
+
+每页包含 `operation` 和 `records`；记录包含平台 ID、类型、作者、原始正文、更新时间及仓库话题。评论父项会单独查询以区分 Issue 和 PR，父项查询结果在一次读取中缓存。读取出错时迭代会抛错，已交付的页面不代表整次读取完成。
