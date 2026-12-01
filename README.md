@@ -87,3 +87,18 @@ try {
 同一数据库内，对同一仓库、来源和 SHA 启动的新扫描会接管进度；较早的扫描下一次提交时会报 `superseded`，不会覆盖新扫描的进度或提交该页。该规则跨数据库连接生效，进程中断后重新扫描即可接管，不需要手工释放锁。不同来源或 SHA 的扫描互不接管。
 
 旧版数据库中因仓库名称大小写产生的重复事件保留在数据库中，`listIntakeEvents` 只返回每个规范身份最早的一条，其他真实版本仍各自可见。若已有旧事件 ID，`resolveIntakeEventId(db, id)` 可找到对应的规范事件 ID；未知 ID 返回 `null`。
+
+## 准入与动作授权
+
+`decideAdmission(event, repository, agentLogin, policy)` 接收收件事件和调用方提供的可信版本化策略，返回事件 ID、策略版本、`explicit_request`、`candidate` 或 `ignore`、原因及匹配规则 ID。显式请求只使用当前事件的 GitHub 作者和正文；主动规则可按来源及 PR 状态或检查结论匹配。策略示例：
+
+```js
+const policy = {
+  version: "team-v1",
+  explicitRequesters: ["alice"],
+  rules: [{ id: "failed-ci", enabled: true, source: "check_runs", conclusion: "failure" }],
+  grants: [{ actor: "alice", action: "start", repository: "owner/repo", scope: "issue:42" }],
+};
+```
+
+候选资格不授予动作权限。`authorizeAction(event, repository, agentLogin, policy, action, scope)` 独立检查当前平台作者是否在可信 `grants` 中获得该仓库、动作（`start`、`expand`、`stop`）和精确范围的授权；无匹配时拒绝。范围字符串由可信调用方定义并提供，消息正文、引用、订阅及 CI 内容不能授予权限。此判断不调用模型或执行动作。

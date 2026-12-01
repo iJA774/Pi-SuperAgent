@@ -10,3 +10,5 @@ export { readCheckRunPages } from "./check-runs.js";
 export type { CheckRunPage, CheckRunRecord, PullRequestCommitAssociation } from "./check-runs.js";
 export { scanIntakeSource, getIntakeProgress, listIntakeEvents, listPullRequestAssociations, resolveIntakeEventId } from "./intake.js";
 export type { IntakeRecord, IntakeSource, IntakeEvent, IntakeProgress } from "./intake.js";
+export { decideAdmission, authorizeAction, hasDirectMention } from "./admission.js";
+export type { AdmissionAction, AdmissionRule, ActionGrant, AdmissionPolicy, AdmissionDecision, AuthorizationDecision } from "./admission.js";

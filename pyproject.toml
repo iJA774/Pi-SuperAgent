@@ -1,3 +1,7 @@
 [tool.pi-superagent.npm.dev-dependencies]
+"@types/commonmark" = "0.27.10"
 "@types/node" = "22.20.7"
 typescript = "5.9.3"
+
+[tool.pi-superagent.npm.dependencies]
+commonmark = "0.31.2"
