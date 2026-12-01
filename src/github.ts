@@ -16,15 +16,15 @@ export interface GitHubPage { operation: GitHubOperation; records: GitHubRecord[
 export type GhRunner = (args: string[]) => Promise<string>;
 const execFileAsync = promisify(execFile);
 
-function record(value: unknown): Record<string, unknown> {
+export function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("expected an object");
   return value as Record<string, unknown>;
 }
-function number(value: unknown): number {
+export function number(value: unknown): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) throw new Error("invalid number");
   return value;
 }
-function text(value: unknown, name: string): string {
+export function text(value: unknown, name: string): string {
   if (typeof value !== "string" || !value) throw new Error(`invalid ${name}`);
   return value;
 }
@@ -36,14 +36,9 @@ function normalize(raw: Record<string, unknown>, type: GitHubRecord["type"], top
     updatedAt: text(raw.updated_at, "updated_at"), topic };
 }
 
-/** Read GitHub API pages in order. Errors after a yielded page reject the next iteration. */
-export async function* readGitHubPages(config: Pick<SuperAgentConfig, "repository">, run?: GhRunner): AsyncGenerator<GitHubPage> {
-  const repository = config.repository;
-  if (!/^[^/\s]+\/[^/\s]+$/.test(repository)) throw new Error(`Invalid repository: ${repository}`);
-  const [owner, name] = repository.split("/").map(encodeURIComponent);
-  const base = `repos/${owner}/${name}/issues`;
+export function createGitHubRequest(repository: string, run?: GhRunner) {
   const runner: GhRunner = run ?? (async args => (await execFileAsync("gh", args, { maxBuffer: 16 * 1024 * 1024 })).stdout);
-  const request = async (endpoint: string, operation: GitHubOperation): Promise<{ data: unknown; next: string | null }> => {
+  const request = async (endpoint: string, operation: string): Promise<{ data: unknown; next: string | null }> => {
     try {
       const output = await runner(["api", "--hostname", "github.com", "--include", "--method", "GET", "--header", "Accept: application/vnd.github.raw+json", endpoint]);
       const match = /^HTTP\/\S+\s+(\d{3})[^\r\n]*\r?\n([\s\S]*?)\r?\n\r?\n([\s\S]*)$/.exec(output);
@@ -67,6 +62,16 @@ export async function* readGitHubPages(config: Pick<SuperAgentConfig, "repositor
       throw new Error(`GitHub ${operation} read for ${repository} failed (${endpoint}): ${String(error)}`, { cause: error });
     }
   };
+  return request;
+}
+
+/** Read GitHub API pages in order. Errors after a yielded page reject the next iteration. */
+export async function* readGitHubPages(config: Pick<SuperAgentConfig, "repository">, run?: GhRunner): AsyncGenerator<GitHubPage> {
+  const repository = config.repository;
+  if (!/^[^/\s]+\/[^/\s]+$/.test(repository)) throw new Error(`Invalid repository: ${repository}`);
+  const [owner, name] = repository.split("/").map(encodeURIComponent);
+  const base = `repos/${owner}/${name}/issues`;
+  const request = createGitHubRequest(repository, run);
   for (const operation of ["issues", "comments"] as const) {
     let endpoint: string | null = operation === "issues" ? `${base}?state=all&per_page=100` : `${base}/comments?per_page=100`;
     const seen = new Set<string>();

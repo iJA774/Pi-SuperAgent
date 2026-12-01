@@ -43,3 +43,11 @@ node --input-type=module -e "import { loadConfig, readGitHubPages } from 'pi-sup
 ```
 
 每页包含 `operation` 和 `records`；记录包含平台 ID、类型、作者、原始正文、更新时间及仓库话题。评论父项会单独查询以区分 Issue 和 PR，父项查询结果在一次读取中缓存。读取出错时迭代会抛错，已交付的页面不代表整次读取完成。
+
+PR 生命周期和行内评审评论使用独立入口：
+
+```sh
+node --input-type=module -e "import { loadConfig, readPullRequestPages } from 'pi-superagent'; const config = await loadConfig('./config.example.json'); for await (const page of readPullRequestPages(config)) console.log(page);"
+```
+
+生命周期记录的状态为 `open`、`closed` 或 `merged`。行内评审记录的 `inReplyToId` 保留直接父评论，`threadId` 与 `replyTargetId` 都是该评审串的顶层评论数字 ID；GitHub 的行内回复应以此顶层 ID 为目标。读取器先收齐行内评论各页以解析跨页父链，再按原页顺序返回；无法找到同一 PR 内的有效根评论时抛错。
