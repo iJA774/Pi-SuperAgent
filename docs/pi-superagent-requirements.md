@@ -39,7 +39,7 @@
 | --- | --- |
 | Node.js、TypeScript、Pi Coding Agent SDK | 使用 `createAgentSession` 分别创建 Router 和 Worker，显式传入工作目录和工具集。忙碌会话的输入由宿主排队，按任务语义选择当前轮次后介入或整次运行后跟进。叫停调用会话的 `abort()`，同时撤销业务层后续执行资格。 |
 | Pi 会话文件（JSONL） | 用持久化的 `SessionManager` 保存模型对话。SQLite 记录会话引用，服务重启时按工单打开对应会话。 |
-| SQLite | 保存来源游标、事件、评估决定、工单、派工、订阅、待处理输入和外发回执。工单状态独立于模型是否正处于流式输出。 |
+| SQLite | 使用 Node.js 内置 `node:sqlite`，数据库位于状态目录的 `superagent.sqlite`。迁移版本及其修改在同一事务中提交；业务操作可使用同步事务。保存来源游标、事件、评估决定、工单、派工、订阅、待处理输入和外发回执。工单状态独立于模型是否正处于流式输出。 |
 | Git worktree、GitHub CLI | 每个工单独立目录和分支。通过已配置的 GitHub 身份收取事件、创建或更新 PR、回复指定话题。轮询间隔、Worker 并发上限与各角色的模型可配置。 |
 
 SDK 以工作区 Pi 快照 `e44181f`、`@earendil-works/pi-coding-agent` 1.7.0 为设计基准。进程内集成便于复用 Pi 的模型、工具和会话接口。宿主退出会同时中断活跃会话，因此恢复位置需要结合业务记录与会话历史判断。[本地包声明](../pi/packages/coding-agent/package.json) · [Pi SDK 会话接口](../pi/packages/coding-agent/docs/sdk.md)
