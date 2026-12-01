@@ -1,0 +1,2 @@
+[tool.pi-superagent.npm.dev-dependencies]
+typescript = "5.9.3"
