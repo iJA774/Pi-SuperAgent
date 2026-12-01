@@ -1,0 +1,8 @@
+{
+  "repository": "example/project",
+  "stateDir": ".pi-superagent",
+  "pollIntervalMs": 30000,
+  "maxConcurrentWorkers": 2,
+  "routerModel": { "provider": "example", "id": "router-model" },
+  "workerModel": { "provider": "example", "id": "worker-model" }
+}

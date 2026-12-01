@@ -7,9 +7,10 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "pretest": "npm run build",
-    "test": "node --test test/entry.test.js"
+    "test": "node --test test/*.test.js"
   },
   "devDependencies": {
+    "@types/node": "22.20.7",
     "typescript": "5.9.3"
   }
 }
