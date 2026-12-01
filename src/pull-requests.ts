@@ -11,6 +11,7 @@ export interface PullRequestRecord {
   url: string;
   closedAt: string | null;
   mergedAt: string | null;
+  headSha: string | null;
 }
 export interface ReviewCommentRecord {
   type: "review_comment";
@@ -62,10 +63,13 @@ export async function* readPullRequestPages(config: Pick<SuperAgentConfig, "repo
         const state = text(raw.state, "state");
         if (state !== "open" && state !== "closed") throw new Error("invalid PR state");
         const mergedAt = optionalText(raw.merged_at, "merged_at");
+        const head = raw.head == null ? null : record(raw.head);
+        const headSha = head === null ? null : text(head.sha, "head.sha");
+        if (headSha !== null && !/^[a-f0-9]{40}$/i.test(headSha)) throw new Error("invalid head.sha");
         return { type: "pull_request", platformId: text(raw.node_id, "node_id"),
           topic: { repository, type: "pull_request", number: number(raw.number) },
           status: mergedAt ? "merged" : state, updatedAt: text(raw.updated_at, "updated_at"),
-          url: text(raw.html_url, "html_url"), closedAt: optionalText(raw.closed_at, "closed_at"), mergedAt };
+          url: text(raw.html_url, "html_url"), closedAt: optionalText(raw.closed_at, "closed_at"), mergedAt, headSha };
       });
     } catch (error) { throw fail("pull_requests", error); }
     yield { operation: "pull_requests", records };

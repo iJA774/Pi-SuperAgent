@@ -6,3 +6,5 @@ export { readGitHubPages } from "./github.js";
 export type { GhRunner, GitHubOperation, GitHubPage, GitHubRecord, GitHubTopic } from "./github.js";
 export { readPullRequestPages } from "./pull-requests.js";
 export type { PullRequestPage, PullRequestRecord, ReviewCommentRecord } from "./pull-requests.js";
+export { readCheckRunPages } from "./check-runs.js";
+export type { CheckRunPage, CheckRunRecord, PullRequestCommitAssociation } from "./check-runs.js";

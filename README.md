@@ -51,3 +51,17 @@ node --input-type=module -e "import { loadConfig, readPullRequestPages } from 'p
 ```
 
 生命周期记录的状态为 `open`、`closed` 或 `merged`。行内评审记录的 `inReplyToId` 保留直接父评论，`threadId` 与 `replyTargetId` 都是该评审串的顶层评论数字 ID；GitHub 的行内回复应以此顶层 ID 为目标。读取器先收齐行内评论各页以解析跨页父链，再按原页顺序返回；无法找到同一 PR 内的有效根评论时抛错。
+
+## 读取检查运行
+
+检查运行读取还需要仓库的 Checks 读取权限。调用方须提供有证据的仓库、PR 编号和完整 40 位提交 SHA 关联；`readPullRequestPages` 返回的 `headSha` 可用于当前关联，旧提交关联须由调用方保留。每次按一个完整 SHA 查询，响应中不匹配的 SHA 不生成事件，检查响应中的 `pull_requests` 为空也不影响已知关联。
+
+```js
+import { loadConfig, readCheckRunPages } from "pi-superagent";
+const config = await loadConfig("./config.example.json");
+const sha = "0123456789abcdef0123456789abcdef01234567";
+const associations = [{ repository: config.repository, pullRequestNumber: 1, sha }];
+for await (const page of readCheckRunPages(config, sha, associations)) console.log(page);
+```
+
+每条事件保留检查运行 ID、被检查 SHA、状态和结论；`version` 由状态、结论、开始及完成时间组成，可稳定区分这些字段的变化。历史关联不在读取器中持久化。GitHub 对单个提交的该接口最多覆盖最近 1000 个 check suite；更大范围需另用其 suite 接口。
