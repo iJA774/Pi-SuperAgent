@@ -8,5 +8,5 @@ export { readPullRequestPages } from "./pull-requests.js";
 export type { PullRequestPage, PullRequestRecord, ReviewCommentRecord } from "./pull-requests.js";
 export { readCheckRunPages } from "./check-runs.js";
 export type { CheckRunPage, CheckRunRecord, PullRequestCommitAssociation } from "./check-runs.js";
-export { scanIntakeSource, getIntakeProgress, listIntakeEvents, listPullRequestAssociations } from "./intake.js";
+export { scanIntakeSource, getIntakeProgress, listIntakeEvents, listPullRequestAssociations, resolveIntakeEventId } from "./intake.js";
 export type { IntakeRecord, IntakeSource, IntakeEvent, IntakeProgress } from "./intake.js";

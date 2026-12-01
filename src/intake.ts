@@ -22,8 +22,18 @@ export function getIntakeProgress(db: DatabaseSync, repository: string, source: 
   return row ? { pages: Number(row.pages), complete: row.complete === 1 } : null;
 }
 export function listIntakeEvents(db: DatabaseSync, repository: string): IntakeEvent[] {
-  return db.prepare("SELECT id, source, payload FROM intake_events WHERE repository = ? ORDER BY rowid").all(scope(repository))
+  return db.prepare(`SELECT e.id, e.source, e.payload FROM intake_events e
+    JOIN intake_event_keys k ON k.event_id = e.id
+    WHERE e.repository = ? ORDER BY e.rowid`).all(scope(repository))
     .map(row => ({ id: String(row.id), source: row.source as IntakeSource, record: JSON.parse(String(row.payload)) as IntakeRecord }));
+}
+/** Resolve any retained historical ID, including an old duplicate, to its canonical event. */
+export function resolveIntakeEventId(db: DatabaseSync, id: string): string | null {
+  const row = db.prepare("SELECT repository, source, payload FROM intake_events WHERE id = ?").get(id);
+  if (!row) return null;
+  const key = eventKey(row.source as IntakeSource, String(row.repository), JSON.parse(String(row.payload)) as IntakeRecord);
+  const canonical = db.prepare("SELECT event_id FROM intake_event_keys WHERE key = ?").get(key);
+  return canonical ? String(canonical.event_id) : null;
 }
 export function listPullRequestAssociations(db: DatabaseSync, repository: string, sha: string): PullRequestCommitAssociation[] {
   return db.prepare("SELECT pr_number, sha FROM intake_associations WHERE repository = ? AND sha = ? ORDER BY pr_number").all(scope(repository), shaKey(sha))

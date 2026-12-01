@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { openDatabase, scanIntakeSource, getIntakeProgress, listIntakeEvents, listPullRequestAssociations } from "pi-superagent";
+import { openDatabase, scanIntakeSource, getIntakeProgress, listIntakeEvents, listPullRequestAssociations, resolveIntakeEventId } from "pi-superagent";
 
 const repository = "octocat/project", config = { repository }, base = `repos/${repository}`;
 const shaA = "a".repeat(40), shaB = "b".repeat(40);
@@ -114,6 +115,35 @@ test("canonical repository casing replays old IDs without duplication after migr
   const events = listIntakeEvents(db, repository);
   assert.equal(events.length, 1);
   assert.equal(events[0].id, "old-id");
+  db.close();
+});
+
+test("v1 duplicate history has one canonical event per version and retains old IDs", async t => {
+  const dir = temp(t); let db = openDatabase(dir, []);
+  db.exec(`CREATE TABLE intake_events (id TEXT PRIMARY KEY, repository TEXT NOT NULL, source TEXT NOT NULL, payload TEXT NOT NULL);
+    CREATE TABLE intake_associations (repository TEXT NOT NULL, pr_number INTEGER NOT NULL, sha TEXT NOT NULL, PRIMARY KEY(repository, pr_number, sha));
+    CREATE TABLE intake_progress (repository TEXT NOT NULL, source TEXT NOT NULL, sha TEXT NOT NULL, pages INTEGER NOT NULL, complete INTEGER NOT NULL, PRIMARY KEY(repository, source, sha));
+    INSERT INTO schema_migrations VALUES (1)`);
+  const records = [["Octocat/Project", "body 1"], ["octocat/project", "body 1"], ["octocat/project", "edited"]].map(([repo, body]) => ({ platformId: "issue-1", type: "issue", author: "a", body, updatedAt: "2026-01-01T00:00:00Z", topic: { repository: repo, type: "issue", number: 1 } }));
+  const ids = records.map(item => {
+    const payload = JSON.stringify(item);
+    const id = createHash("sha256").update(JSON.stringify(["issues", repository, item.platformId, item.updatedAt, item.topic.type, item.topic.number, payload])).digest("hex");
+    db.prepare("INSERT INTO intake_events VALUES (?, ?, ?, ?)").run(id, repository, "issues", payload);
+    return id;
+  });
+  db.close(); db = openDatabase(dir);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const events = listIntakeEvents(db, repository);
+    assert.deepEqual(events.map(e => e.id), [ids[0], ids[2]]);
+    assert.deepEqual(events.map(e => e.record.body), ["body 1", "edited"]);
+    assert.equal(resolveIntakeEventId(db, ids[0]), ids[0]);
+    assert.equal(resolveIntakeEventId(db, ids[1]), ids[0]);
+    assert.equal(resolveIntakeEventId(db, ids[2]), ids[2]);
+    assert.equal(resolveIntakeEventId(db, "missing"), null);
+    assert.equal(db.prepare("SELECT count(*) AS count FROM intake_events").get().count, 3);
+    await scanIntakeSource(db, { repository: "octocat/project" }, "issues", { run: async () => response([issue(1)]) });
+    db.close(); db = openDatabase(dir);
+  }
   db.close();
 });
 
