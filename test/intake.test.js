@@ -98,3 +98,52 @@ test("review prefetch fails before page commits and replays after restart", asyn
   assert.deepEqual(getIntakeProgress(db, repository, "review_comments"), { pages: 2, complete: true });
   db.close();
 });
+
+test("canonical repository casing replays old IDs without duplication after migration", async t => {
+  const dir = temp(t); let db = openDatabase(dir, []);
+  db.exec(`CREATE TABLE intake_events (id TEXT PRIMARY KEY, repository TEXT NOT NULL, source TEXT NOT NULL, payload TEXT NOT NULL);
+    CREATE TABLE intake_associations (repository TEXT NOT NULL, pr_number INTEGER NOT NULL, sha TEXT NOT NULL, PRIMARY KEY(repository, pr_number, sha));
+    CREATE TABLE intake_progress (repository TEXT NOT NULL, source TEXT NOT NULL, sha TEXT NOT NULL, pages INTEGER NOT NULL, complete INTEGER NOT NULL, PRIMARY KEY(repository, source, sha));
+    INSERT INTO schema_migrations VALUES (1)`);
+  const old = { platformId: "issue-1", type: "issue", author: "a", body: "body 1", updatedAt: "2026-01-01T00:00:00Z", topic: { repository: "Octocat/Project", type: "issue", number: 1 } };
+  db.prepare("INSERT INTO intake_events VALUES (?, ?, ?, ?)").run("old-id", repository, "issues", JSON.stringify(old));
+  db.close(); db = openDatabase(dir);
+  for (const repo of ["Octocat/Project", "octocat/project"]) {
+    await scanIntakeSource(db, { repository: repo }, "issues", { run: async () => response([issue(1)]) });
+  }
+  const events = listIntakeEvents(db, repository);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].id, "old-id");
+  db.close();
+});
+
+test("newer scan supersedes old progress across database connections and can recover", async t => {
+  const dir = temp(t), db1 = openDatabase(dir), db2 = openDatabase(dir);
+  let releaseOld, releaseNew, oldWaiting, newWaiting;
+  const oldReady = new Promise(resolve => { oldWaiting = resolve; });
+  const newReady = new Promise(resolve => { newWaiting = resolve; });
+  const oldGate = new Promise(resolve => { releaseOld = resolve; });
+  const newGate = new Promise(resolve => { releaseNew = resolve; });
+  const oldRun = async args => {
+    if (args.at(-1) === issueUrl) return response([issue(1)], next);
+    oldWaiting(); await oldGate; return response([issue(2)]);
+  };
+  const newRun = async () => { newWaiting(); await newGate; throw new Error("new scan fails"); };
+  const older = scanIntakeSource(db1, config, "issues", { run: oldRun });
+  await oldReady;
+  const newer = scanIntakeSource(db2, config, "issues", { run: newRun });
+  await newReady;
+  assert.deepEqual(getIntakeProgress(db1, repository, "issues"), { pages: 0, complete: false });
+  releaseOld();
+  await assert.rejects(older, /superseded/);
+  assert.deepEqual(getIntakeProgress(db2, repository, "issues"), { pages: 0, complete: false });
+  releaseNew(); await assert.rejects(newer, /new scan fails/);
+  assert.deepEqual(getIntakeProgress(db1, repository, "issues"), { pages: 0, complete: false });
+  assert.equal(listIntakeEvents(db1, repository).length, 1);
+  db1.close(); db2.close();
+  const recovered = openDatabase(dir);
+  await scanIntakeSource(recovered, config, "issues", { run: run(new Map([[issueUrl, response([issue(1), issue(2)])]])) });
+  assert.deepEqual(getIntakeProgress(recovered, repository, "issues"), { pages: 1, complete: true });
+  assert.equal(listIntakeEvents(recovered, repository).length, 2);
+  recovered.close();
+});

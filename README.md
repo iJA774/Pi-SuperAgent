@@ -83,3 +83,5 @@ try {
 来源名为 `issues`、`comments`、`pull_requests`、`review_comments` 和 `check_runs`。先扫描 `pull_requests` 保存 PR 与 head SHA 的历史关联，再对需检查的每个 SHA 调用 `scanIntakeSource(db, config, "check_runs", { sha })`；也可用 `listPullRequestAssociations` 查询关联。`getIntakeProgress` 按仓库、来源及检查 SHA 查询当前扫描的已提交页数与完成状态。
 
 各来源每次都从第一页重扫，以避免 GitHub 数据换页导致遗漏；相同事件重放会去重。页面内事件、PR 与 SHA 关联和页进度在同一事务提交。某页失败后先前页面保留，下一次从头重扫；只有完整扫描结束才标记完成。行内评审需先预取所有页以解析跨页父链，预取失败时该来源不提交页面；已交付页面之后的写入失败则保留前页，下次仍从头重扫。此入口不驱动定时轮询。
+
+同一数据库内，对同一仓库、来源和 SHA 启动的新扫描会接管进度；较早的扫描下一次提交时会报 `superseded`，不会覆盖新扫描的进度或提交该页。该规则跨数据库连接生效，进程中断后重新扫描即可接管，不需要手工释放锁。不同来源或 SHA 的扫描互不接管。

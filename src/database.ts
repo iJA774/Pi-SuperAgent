@@ -1,14 +1,14 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { intakeMigration } from "./intake-migration.js";
+import { intakeIdentityMigration, intakeMigration } from "./intake-migration.js";
 
 export interface Migration {
   version: number;
   up: (db: DatabaseSync) => void;
 }
 
-const migrations: readonly Migration[] = [intakeMigration];
+const migrations: readonly Migration[] = [intakeMigration, intakeIdentityMigration];
 
 /** Execute a synchronous unit of work atomically on an open connection. */
 export function transaction<T>(db: DatabaseSync, work: (db: DatabaseSync) => T): T {

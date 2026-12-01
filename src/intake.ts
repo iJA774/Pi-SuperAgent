@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { eventKey } from "./intake-identity.js";
 import type { DatabaseSync } from "node:sqlite";
 import { transaction } from "./database.js";
 import { readGitHubPages } from "./github.js";
@@ -37,9 +37,16 @@ export async function scanIntakeSource(db: DatabaseSync, config: Pick<SuperAgent
   if (source === "check_runs" && (!options.sha || !/^[a-f0-9]{40}$/i.test(options.sha))) throw new Error("check_runs requires a full SHA");
   if (source !== "check_runs" && options.sha !== undefined) throw new Error("SHA is only valid for check_runs");
   const key = scope(repository), sha = shaKey(options.sha);
-  const update = db.prepare(`INSERT INTO intake_progress (repository, source, sha, pages, complete) VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(repository, source, sha) DO UPDATE SET pages = excluded.pages, complete = excluded.complete`);
-  transaction(db, () => update.run(key, source, sha, 0, 0));
+  const start = db.prepare(`INSERT INTO intake_progress (repository, source, sha, pages, complete, generation) VALUES (?, ?, ?, 0, 0, 1)
+    ON CONFLICT(repository, source, sha) DO UPDATE SET pages = 0, complete = 0, generation = generation + 1`);
+  const update = db.prepare("UPDATE intake_progress SET pages = ?, complete = ? WHERE repository = ? AND source = ? AND sha = ? AND generation = ?");
+  const generation = transaction(db, () => {
+    start.run(key, source, sha);
+    return Number(db.prepare("SELECT generation FROM intake_progress WHERE repository = ? AND source = ? AND sha = ?").get(key, source, sha)!.generation);
+  });
+  const setProgress = (pages: number, complete: number) => {
+    if (update.run(pages, complete, key, source, sha, generation).changes !== 1) throw new Error(`Intake scan superseded for ${repository} ${source} ${sha}`);
+  };
   const pages = source === "issues" || source === "comments" ? readGitHubPages(config, options.run, [source])
     : source === "pull_requests" || source === "review_comments" ? readPullRequestPages(config, options.run, [source])
     : readCheckRunPages(config, sha, listPullRequestAssociations(db, repository, sha), options.run);
@@ -49,18 +56,16 @@ export async function scanIntakeSource(db: DatabaseSync, config: Pick<SuperAgent
     transaction(db, () => {
       for (const item of page.records) {
         const payload = JSON.stringify(item);
-        const identity = item.type === "check_run"
-          ? [source, key, item.runId, item.headSha.toLowerCase(), item.version, item.topic.type, item.topic.number]
-          : [source, key, item.platformId, item.updatedAt, item.topic.type, item.topic.number, payload];
-        const id = createHash("sha256").update(JSON.stringify(identity)).digest("hex");
-        db.prepare("INSERT OR IGNORE INTO intake_events (id, repository, source, payload) VALUES (?, ?, ?, ?)").run(id, key, source, payload);
+        const id = eventKey(source, key, item);
+        const added = db.prepare("INSERT OR IGNORE INTO intake_event_keys (key, event_id) VALUES (?, ?)").run(id, id);
+        if (added.changes === 1) db.prepare("INSERT INTO intake_events (id, repository, source, payload) VALUES (?, ?, ?, ?)").run(id, key, source, payload);
         if (item.type === "pull_request" && item.headSha) {
           db.prepare("INSERT OR IGNORE INTO intake_associations (repository, pr_number, sha) VALUES (?, ?, ?)").run(key, item.topic.number, item.headSha.toLowerCase());
         }
       }
-      update.run(key, source, sha, pageCount, 0);
+      setProgress(pageCount, 0);
     });
     count = pageCount;
   }
-  transaction(db, () => update.run(key, source, sha, count, 1));
+  transaction(db, () => setProgress(count, 1));
 }
