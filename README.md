@@ -65,3 +65,21 @@ for await (const page of readCheckRunPages(config, sha, associations)) console.l
 ```
 
 每条事件保留检查运行 ID、被检查 SHA、状态和结论；`version` 由状态、结论、开始及完成时间组成，可稳定区分这些字段的变化。历史关联不在读取器中持久化。GitHub 对单个提交的该接口最多覆盖最近 1000 个 check suite；更大范围需另用其 suite 接口。
+
+## 单次收件
+
+编译后可用 `scanIntakeSource` 扫描一个来源并写入状态数据库：
+
+```js
+import { loadConfig, openDatabase, scanIntakeSource, listIntakeEvents } from "pi-superagent";
+const config = await loadConfig("./config.example.json");
+const db = openDatabase(config.stateDir);
+try {
+  await scanIntakeSource(db, config, "issues");
+  console.log(listIntakeEvents(db, config.repository));
+} finally { db.close(); }
+```
+
+来源名为 `issues`、`comments`、`pull_requests`、`review_comments` 和 `check_runs`。先扫描 `pull_requests` 保存 PR 与 head SHA 的历史关联，再对需检查的每个 SHA 调用 `scanIntakeSource(db, config, "check_runs", { sha })`；也可用 `listPullRequestAssociations` 查询关联。`getIntakeProgress` 按仓库、来源及检查 SHA 查询当前扫描的已提交页数与完成状态。
+
+各来源每次都从第一页重扫，以避免 GitHub 数据换页导致遗漏；相同事件重放会去重。页面内事件、PR 与 SHA 关联和页进度在同一事务提交。某页失败后先前页面保留，下一次从头重扫；只有完整扫描结束才标记完成。行内评审需先预取所有页以解析跨页父链，预取失败时该来源不提交页面；已交付页面之后的写入失败则保留前页，下次仍从头重扫。此入口不驱动定时轮询。

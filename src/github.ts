@@ -66,13 +66,13 @@ export function createGitHubRequest(repository: string, run?: GhRunner) {
 }
 
 /** Read GitHub API pages in order. Errors after a yielded page reject the next iteration. */
-export async function* readGitHubPages(config: Pick<SuperAgentConfig, "repository">, run?: GhRunner): AsyncGenerator<GitHubPage> {
+export async function* readGitHubPages(config: Pick<SuperAgentConfig, "repository">, run?: GhRunner, operations: readonly GitHubOperation[] = ["issues", "comments"]): AsyncGenerator<GitHubPage> {
   const repository = config.repository;
   if (!/^[^/\s]+\/[^/\s]+$/.test(repository)) throw new Error(`Invalid repository: ${repository}`);
   const [owner, name] = repository.split("/").map(encodeURIComponent);
   const base = `repos/${owner}/${name}/issues`;
   const request = createGitHubRequest(repository, run);
-  for (const operation of ["issues", "comments"] as const) {
+  for (const operation of operations) {
     let endpoint: string | null = operation === "issues" ? `${base}?state=all&per_page=100` : `${base}/comments?per_page=100`;
     const seen = new Set<string>();
     const parents = new Map<number, GitHubTopic["type"]>();

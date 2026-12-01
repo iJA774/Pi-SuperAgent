@@ -19,7 +19,7 @@ test("opens the configured directory and retains data on reopen", async (t) => {
   db.close();
   db = openDatabase(stateDir);
   assert.equal(db.prepare("SELECT value FROM sample").get().value, "kept");
-  assert.deepEqual(db.prepare("SELECT version FROM schema_migrations").all(), []);
+  assert.deepEqual(db.prepare("SELECT version FROM schema_migrations").all().map(row => row.version), [1]);
   db.close();
 });
 

@@ -35,7 +35,7 @@ function optionalText(value: unknown, field: string): string | null {
 }
 
 /** Read PR pages, then buffer review pages to resolve roots across page boundaries. */
-export async function* readPullRequestPages(config: Pick<SuperAgentConfig, "repository">, run?: GhRunner): AsyncGenerator<PullRequestPage> {
+export async function* readPullRequestPages(config: Pick<SuperAgentConfig, "repository">, run?: GhRunner, operations: readonly PullRequestPage["operation"][] = ["pull_requests", "review_comments"]): AsyncGenerator<PullRequestPage> {
   const repository = config.repository;
   if (!/^[^/\s]+\/[^/\s]+$/.test(repository)) throw new Error(`Invalid repository: ${repository}`);
   const [owner, name] = repository.split("/").map(encodeURIComponent);
@@ -55,7 +55,7 @@ export async function* readPullRequestPages(config: Pick<SuperAgentConfig, "repo
       endpoint = page.next;
     }
   }
-  for await (const page of pages("pull_requests", `${base}?state=all&per_page=100`)) {
+  if (operations.includes("pull_requests")) for await (const page of pages("pull_requests", `${base}?state=all&per_page=100`)) {
     let records: PullRequestRecord[];
     try {
       records = page.map(value => {
@@ -75,6 +75,7 @@ export async function* readPullRequestPages(config: Pick<SuperAgentConfig, "repo
     yield { operation: "pull_requests", records };
   }
 
+  if (!operations.includes("review_comments")) return;
   type PartialReview = Omit<ReviewCommentRecord, "threadId" | "replyTargetId">;
   const reviewPages: PartialReview[][] = [];
   const reviews = new Map<number, PartialReview>();
