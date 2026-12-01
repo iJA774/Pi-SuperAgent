@@ -18,6 +18,21 @@ test("recognizes only literal standalone unquoted Markdown mentions", () => {
   assert.equal(hasDirectMention("> @pi-agent\n\n@pi-agent", agent), true);
 });
 
+test("excludes HTML quote/code, rendered team separators and Unicode lookalikes", () => {
+  for (const text of [
+    "<code>@task-bot</code>", "<CODE class='x'>@task-bot</CODE>", "<pre>@task-bot</pre>",
+    "<blockquote>\nquoted\n\n@task-bot\n\n</blockquote>", "<blockquote><code>@task-bot</code></blockquote>",
+    "@Taſk-Bot", "@tasK-bot", "@task-bot&#47;team", "@task-bot&#x2F;team", "@task-bot&sol;team", "@task-bot\\/team",
+  ]) assert.equal(hasDirectMention(text, "Task-Bot"), false, text);
+  for (const text of ["<code>other</code> @task-bot", "<blockquote>\nquoted\n\n@task-bot\n\n</blockquote>\n\n@Task-Bot!", "@TASK-BOT, help", "<em>@task-bot</em>"]) {
+    assert.equal(hasDirectMention(text, "Task-Bot"), true, text);
+  }
+  const granted = { ...policy, explicitRequesters: ["Karl"], grants: [{ actor: "Karl", repository, action: "start", scope: "issue:1" }] };
+  const lookalike = issue("@pi-agent", "Karl");
+  assert.equal(decideAdmission(lookalike, repository, agent, granted).decision, "ignore");
+  assert.equal(authorizeAction(lookalike, repository, agent, granted, "start", "issue:1").allowed, false);
+});
+
 test("explicit requests use only trusted author, body, type and target repository", () => {
   for (const event of [issue("@Pi-Agent fix"), message("comments", "comment", "@pi-agent!"), message("comments", "comment", "@pi-agent", "Alice", "issue"), message("review_comments", "review_comment", "@pi-agent")]) {
     const d = decide(event);

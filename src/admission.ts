@@ -11,7 +11,8 @@ export interface AdmissionPolicy { version: string; explicitRequesters: readonly
 export interface AdmissionDecision { eventId: string; policyVersion: string; decision: "explicit_request" | "candidate" | "ignore"; reason: string; ruleId: string | null }
 export interface AuthorizationDecision { eventId: string; policyVersion: string; action: AdmissionAction; scope: string; allowed: boolean; reason: string }
 
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const asciiFold = (value: string) => value.replace(/[A-Z]/g, char => char.toLowerCase());
+const same = (a: string, b: string) => asciiFold(a) === asciiFold(b);
 const sources: Record<IntakeSource, string> = { issues: "issue", comments: "comment", pull_requests: "pull_request", review_comments: "review_comment", check_runs: "check_run" };
 function validEvent(event: IntakeEvent, repository: string): boolean {
   return sources[event.source] === event.record.type && same(event.record.topic.repository, repository) &&
@@ -30,22 +31,39 @@ function body(event: IntakeEvent): string | null {
 /** Recognize literal account mentions only in unquoted, non-code Markdown text. */
 export function hasDirectMention(markdown: string, login: string): boolean {
   if (!/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i.test(login)) return false;
-  // Preserve escaped @ and encoded characters as non-mentionable text before parsing.
+  // Keep escaped @ and encoded username characters non-mentionable, but preserve
+  // encoded or escaped slashes so rendered team mentions remain disqualified.
   const literal = markdown.replace(/\\+@/g, match => "\\".repeat(Math.floor((match.length - 1) / 2) * 2) + ((match.length - 1) % 2 ? "\uE000" : "@"))
+    .replace(/&#(?:0*47|x0*2f);|&sol;|\\\//gi, "/")
     .replace(/&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]+);/gi, "\uE001");
   const root = new Parser().parse(literal);
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_@/])@${login}(?![\\p{L}\\p{N}_@/-]|\\.[\\p{L}\\p{N}])`, "iu");
+  const asciiLogin = [...asciiFold(login)].map(char => /[a-z]/.test(char) ? `[${char}${char.toUpperCase()}]` : char).join("");
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_@/])@${asciiLogin}(?![\\p{L}\\p{N}_@/-]|\\.[\\p{L}\\p{N}])`, "u");
   const walker = root.walker();
+  const htmlStack: string[] = [];
   let entry;
   while ((entry = walker.next())) {
-    if (!entry.entering || entry.node.type !== "text") continue;
+    if (!entry.entering) continue;
     let parent = entry.node.parent;
     let hidden = false;
     while (parent) {
       if (parent.type === "block_quote" || parent.type === "image") { hidden = true; break; }
       parent = parent.parent;
     }
-    if (!hidden && pattern.test(entry.node.literal ?? "")) return true;
+    if (hidden) continue;
+    if (entry.node.type === "html_inline" || entry.node.type === "html_block") {
+      const html = (entry.node.literal ?? "").replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+      const tags = /<\s*(\/?)\s*(code|pre|blockquote)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+      let tag;
+      while ((tag = tags.exec(html))) {
+        const name = asciiFold(tag[2]);
+        if (!tag[1]) htmlStack.push(name);
+        else {
+          const index = htmlStack.lastIndexOf(name);
+          if (index >= 0) htmlStack.splice(index);
+        }
+      }
+    } else if (entry.node.type === "text" && htmlStack.length === 0 && pattern.test(entry.node.literal ?? "")) return true;
   }
   return false;
 }

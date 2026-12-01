@@ -102,3 +102,5 @@ const policy = {
 ```
 
 候选资格不授予动作权限。`authorizeAction(event, repository, agentLogin, policy, action, scope)` 独立检查当前平台作者是否在可信 `grants` 中获得该仓库、动作（`start`、`expand`、`stop`）和精确范围的授权；无匹配时拒绝。范围字符串由可信调用方定义并提供，消息正文、引用、订阅及 CI 内容不能授予权限。此判断不调用模型或执行动作。
+
+直接提及按 ASCII 登录名大小写匹配，不将 Unicode 近似字符视作同一账号。CommonMark 引用、代码和 HTML 注释，以及 HTML `code`、`pre`、`blockquote` 区域中的文字不触发；未闭合的这些 HTML 区域会保守地屏蔽后续文字。实体或转义斜杠组成的团队标签也不算个人提及；编码形式的用户名或 `@` 不作为直接提及。
