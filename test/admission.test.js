@@ -33,6 +33,19 @@ test("excludes HTML quote/code, rendered team separators and Unicode lookalikes"
   assert.equal(authorizeAction(lookalike, repository, agent, granted, "start", "issue:1").allowed, false);
 });
 
+test("uses rendered text boundaries and ignores HTML attribute contents", () => {
+  for (const text of [
+    "<code><span title='</code>'>@Task-Bot</span></code>",
+    "<blockquote><span title='</blockquote>'>@Task-Bot</span></blockquote>",
+    "@Task-Bot&#45;extra", "@Task-Bot\\-extra", "@Task-Bot<em>-extra</em>", "&#xE000;Task-Bot",
+  ]) {
+    assert.equal(hasDirectMention(text, "Task-Bot"), false, text);
+  }
+  for (const text of ["<span title='<code>'>context</span> @Task-Bot!", "<div>@Task-Bot</div>", "@Task-Bot&#33;", "@Task-Bot\\!", "<span>@Task-Bot</span>!"]) {
+    assert.equal(hasDirectMention(text, "Task-Bot"), true, text);
+  }
+});
+
 test("explicit requests use only trusted author, body, type and target repository", () => {
   for (const event of [issue("@Pi-Agent fix"), message("comments", "comment", "@pi-agent!"), message("comments", "comment", "@pi-agent", "Alice", "issue"), message("review_comments", "review_comment", "@pi-agent")]) {
     const d = decide(event);

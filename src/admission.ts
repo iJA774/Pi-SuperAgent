@@ -1,4 +1,5 @@
-import { Parser } from "commonmark";
+import { HtmlRenderer, Parser } from "commonmark";
+import { Parser as HtmlParser } from "htmlparser2";
 import type { IntakeEvent, IntakeSource } from "./intake.js";
 
 export type AdmissionAction = "start" | "expand" | "stop";
@@ -31,39 +32,50 @@ function body(event: IntakeEvent): string | null {
 /** Recognize literal account mentions only in unquoted, non-code Markdown text. */
 export function hasDirectMention(markdown: string, login: string): boolean {
   if (!/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i.test(login)) return false;
-  // Keep escaped @ and encoded username characters non-mentionable, but preserve
-  // encoded or escaped slashes so rendered team mentions remain disqualified.
-  const literal = markdown.replace(/\\+@/g, match => "\\".repeat(Math.floor((match.length - 1) / 2) * 2) + ((match.length - 1) % 2 ? "\uE000" : "@"))
-    .replace(/&#(?:0*47|x0*2f);|&sol;|\\\//gi, "/")
-    .replace(/&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]+);/gi, "\uE001");
-  const root = new Parser().parse(literal);
+  // Reserve sentinels absent from both source and decoded HTML text/attributes.
+  const originalHtml = new HtmlRenderer().render(new Parser().parse(markdown));
+  let decoded = "";
+  const probe = new HtmlParser({
+    ontext(value) { decoded += value; },
+    onopentag(_name, attributes) { decoded += Object.values(attributes).join(""); },
+  }, { decodeEntities: true });
+  probe.end(originalHtml);
+  let marker = "\uE000";
+  while (markdown.includes(marker) || decoded.includes(marker)) marker += "\uE001";
+  let originOpen = "\uE002", originClose = "\uE003";
+  while (markdown.includes(originOpen) || markdown.includes(originClose) || decoded.includes(originOpen) || decoded.includes(originClose)) { originOpen += "\uE002"; originClose += "\uE003"; }
+  // Mark literal @, and track decoded/escaped characters through rendering.
+  const marked = markdown.replace(/&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]+);/gi, value => originOpen + value + originClose)
+    .replace(/\\+([^\w\s@])/g, (value, char: string) => {
+      const count = value.length - char.length;
+      return count % 2 ? "\\".repeat(count - 1) + originOpen + "\\" + char + originClose : value;
+    });
+  const literal = marked.replace(/\\*@/g, match => {
+    const slashes = match.length - 1;
+    return "\\".repeat(slashes) + (slashes % 2 ? "@" : marker);
+  });
+  const rendered = new HtmlRenderer().render(new Parser().parse(literal));
   const asciiLogin = [...asciiFold(login)].map(char => /[a-z]/.test(char) ? `[${char}${char.toUpperCase()}]` : char).join("");
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_@/])@${asciiLogin}(?![\\p{L}\\p{N}_@/-]|\\.[\\p{L}\\p{N}])`, "u");
-  const walker = root.walker();
-  const htmlStack: string[] = [];
-  let entry;
-  while ((entry = walker.next())) {
-    if (!entry.entering) continue;
-    let parent = entry.node.parent;
-    let hidden = false;
-    while (parent) {
-      if (parent.type === "block_quote" || parent.type === "image") { hidden = true; break; }
-      parent = parent.parent;
-    }
-    if (hidden) continue;
-    if (entry.node.type === "html_inline" || entry.node.type === "html_block") {
-      const html = (entry.node.literal ?? "").replace(/<!--[\s\S]*?(?:-->|$)/g, "");
-      const tags = /<\s*(\/?)\s*(code|pre|blockquote)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
-      let tag;
-      while ((tag = tags.exec(html))) {
-        const name = asciiFold(tag[2]);
-        if (!tag[1]) htmlStack.push(name);
-        else {
-          const index = htmlStack.lastIndexOf(name);
-          if (index >= 0) htmlStack.splice(index);
-        }
-      }
-    } else if (entry.node.type === "text" && htmlStack.length === 0 && pattern.test(entry.node.literal ?? "")) return true;
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_@/${marker}])${marker}${asciiLogin}(?![\\p{L}\\p{N}_@/${marker}-]|\\.[\\p{L}\\p{N}])`, "gu");
+  const hidden = new Set(["code", "pre", "blockquote", "script", "style"]);
+  const blocks = new Set(["p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "table", "tr", "td"]);
+  let depth = 0;
+  let visible = "";
+  const parser = new HtmlParser({
+    onopentag(name) { if (hidden.has(name)) { depth++; visible += " "; } else if (!depth && blocks.has(name)) visible += " "; },
+    onclosetag(name) { if (hidden.has(name)) { depth--; visible += " "; } else if (!depth && blocks.has(name)) visible += " "; },
+    ontext(value) { if (!depth) visible += value; },
+  }, { decodeEntities: true });
+  parser.end(rendered);
+  let plain = "", markedOrigin = false;
+  const origins: boolean[] = [];
+  for (let i = 0; i < visible.length;) {
+    if (visible.startsWith(originOpen, i)) { markedOrigin = true; i += originOpen.length; continue; }
+    if (visible.startsWith(originClose, i)) { markedOrigin = false; i += originClose.length; continue; }
+    plain += visible[i]; origins.push(markedOrigin); i++;
+  }
+  for (const match of plain.matchAll(pattern)) {
+    if (!origins.slice(match.index, match.index + marker.length + login.length).some(Boolean)) return true;
   }
   return false;
 }
