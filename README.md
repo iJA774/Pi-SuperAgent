@@ -106,3 +106,24 @@ const policy = {
 直接提及按 ASCII 登录名大小写匹配，不将 Unicode 近似字符视作同一账号。CommonMark 引用、代码和 HTML 注释，以及 HTML `code`、`pre`、`blockquote` 区域中的文字不触发；未闭合的这些 HTML 区域会保守地屏蔽后续文字。实体或转义斜杠组成的团队标签也不算个人提及；编码形式的用户名或 `@` 不作为直接提及。
 
 提及边界按 Markdown 渲染后的可见文本判断：普通 HTML 标签不影响相邻字符，属性内容不参与判断，实体和转义产生的连字符等字符仍参与用户名边界判断。
+
+## 待研判队列
+
+使用已持久化的收件事件和可信策略的准入结果入队，再按话题领取和完成批次：
+
+```js
+import { loadConfig, openDatabase, listIntakeEvents, decideAdmission, enqueueEval, claimEvalBatch, completeEvalBatch } from "pi-superagent";
+const config = await loadConfig("./config.example.json");
+const policy = { version: "v1", explicitRequesters: ["alice"], rules: [], grants: [] };
+const db = openDatabase(config.stateDir);
+try {
+  for (const event of listIntakeEvents(db, config.repository)) {
+    enqueueEval(db, event, decideAdmission(event, config.repository, "my-agent", policy));
+  }
+  const topic = { repository: config.repository, type: "issue", number: 42 };
+  const batch = claimEvalBatch(db, topic);
+  if (batch) { console.log(batch.members); completeEvalBatch(db, batch.id); }
+} finally { db.close(); }
+```
+
+`enqueueEval` 校验收件事件与判定引用，规范化旧 ID；忽略事件及重复入队返回 `false`。`claimEvalBatch` 原子领取同一话题的全部待办，无待办或已有在途批次时返回 `null`。批次在途期间新到事件留在待办；按批次 ID 完成后才能领取下一批。`getEvalBatch`、`listPendingEvals` 和 `findEvalBatchByEvent` 提供查询，成员保留规范事件 ID 和原准入证据。关库重开后在途批次仍在，需使用原 ID 显式完成；重复完成不会影响后续批次。并发写入遇到 SQLite 锁冲突时调用方可重试。

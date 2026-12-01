@@ -12,3 +12,5 @@ export { scanIntakeSource, getIntakeProgress, listIntakeEvents, listPullRequestA
 export type { IntakeRecord, IntakeSource, IntakeEvent, IntakeProgress } from "./intake.js";
 export { decideAdmission, authorizeAction, hasDirectMention } from "./admission.js";
 export type { AdmissionAction, AdmissionRule, ActionGrant, AdmissionPolicy, AdmissionDecision, AuthorizationDecision } from "./admission.js";
+export { enqueueEval, listPendingEvals, claimEvalBatch, getEvalBatch, completeEvalBatch, findEvalBatchByEvent } from "./eval-queue.js";
+export type { EvalMember, EvalBatch, PendingEval } from "./eval-queue.js";
