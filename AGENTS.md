@@ -21,14 +21,14 @@
 - **本地提交**　完成任务后，仅在本地提交本任务改动。如果工作区或暂存区中还有用户的其他改动，提交前使用交互式询问工具列明相关文件或改动，询问用户是否要一并提交，并等待答复。用户选择分开提交时，按文件或改动块选取本任务内容，保留用户的其他工作。
 - **README.md**　用于让其他人快速开始使用项目，写清用途、环境要求、安装和最小运行示例。禁止记录开发进度、测试结果、通过数量等测试情况。
 - **AGENTS.md**　用于记录长期有效的命令、全局约束和目录导航。禁止记录当前开发目标。长期约束发生变化时，及时更新本文档。
+- **文档同步**　需求、用户可见行为、命令或协作流程发生变化时，在同一次改动中更新受影响的文档。移动或重命名文件时，同步修正引用它的链接。编辑 `docs/` 前先阅读[文档目录指南](docs/AGENTS.md)。
+- **开发流程**　处理 GitHub issue 时，按[任务流程](docs/process.md)编排 PM、Engineer 和 QA 子代理。
 
 ## 目录导航
 
 | 路径 | 用途 |
 | --- | --- |
 | `AGENTS.md` | 本项目的协作、分支及提交约定 |
-| `docs/pi-superagent-requirements.md` | 首版需求、整体设计、技术选型和验收标准 |
-| `docs/tasks.md` | 编号任务清单，对应仓库的 [GitHub Issues](https://github.com/iJA774/Pi-SuperAgent/issues) |
-| `docs/deepseek-super-agent.html` | DeepSeek Super-agent 设计文章的本地参考 |
+| [docs/AGENTS.md](docs/AGENTS.md) | 项目文档的维护约定和导航 |
 | `pi/` | 独立的 Pi 上游源码仓库，含自己的包清单和协作指南 |
 | `pi/packages/coding-agent/docs/sdk.md` | 查阅 Pi SDK 的会话创建、恢复和工具配置接口 |
